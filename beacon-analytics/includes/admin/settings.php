@@ -122,6 +122,8 @@ function beacon_sanitize_settings($input): array
             $on = array_map('sanitize_key', (array) ($input['report_tabs_on'] ?? []));
             return implode(',', array_diff(array_keys(beacon_report_tab_choices()), $on));
         })(),
+        'service_line_names'   => isset($input['service_line_names'])
+            ? substr(sanitize_textarea_field((string) $input['service_line_names']), 0, 4000) : '',
         // GitHub repo for updates: strict owner/repo or blank.
         'update_repo'          => preg_match('#^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$#', trim((string) ($input['update_repo'] ?? '')))
             ? trim((string) $input['update_repo']) : '',
@@ -310,7 +312,7 @@ function beacon_render_settings(): void
                    class="beacon-input beacon-code" value="<?php echo esc_attr($o['survey_selector']); ?>"
                    placeholder=".question-wrapper, .quiz-item, #topic_selector" aria-describedby="beacon_survey_help">
             <p id="beacon_survey_help" class="beacon-help">
-              <?php esc_html_e('Leave blank and survey answers are never recorded (the default). Add selectors (comma-separated) and answers inside them are stored as "Question → Answer" on the survey_response event: radio scales, compare checkboxes, and dropdowns. Free-text fields are never read. This is the only place Beacon stores visitor input. It stays on this server, tied only to an anonymous session — get compliance sign-off if questions are medical in nature.', 'beacon-analytics'); ?>
+              <?php esc_html_e('Leave blank and survey answers are never recorded (the default). Add selectors (comma-separated) and answers inside them are stored as "Question → Answer" on the survey_response event: radio scales, compare checkboxes, and dropdowns. Free-text fields are never read. This is the only place Beacon stores visitor input. It stays on this server, tied only to an anonymous visit — get compliance sign-off if questions are medical in nature.', 'beacon-analytics'); ?>
             </p>
           </div>
 
@@ -360,11 +362,11 @@ function beacon_render_settings(): void
                    class="beacon-input beacon-code" value="<?php echo esc_attr($o['study_field']); ?>"
                    placeholder="#studyID" aria-describedby="beacon_study_help">
             <p id="beacon_study_help" class="beacon-help">
-              <?php esc_html_e('Blank = off (the default). When set, the value a visitor submits in this ONE input is recorded as a study_code event, and journeys show which code each session belongs to. Codes may only contain letters, numbers, dashes, and underscores (max 32); anything else is refused.', 'beacon-analytics'); ?>
+              <?php esc_html_e('Blank = off (the default). When set, the value a visitor submits in this ONE input is recorded as a study_code event, and journeys show which code each visit belongs to. Codes may only contain letters, numbers, dashes, and underscores (max 32); anything else is refused.', 'beacon-analytics'); ?>
             </p>
             <p class="beacon-help">
               <strong><?php esc_html_e('Read before enabling:', 'beacon-analytics'); ?></strong>
-              <?php esc_html_e('a study code points to an enrolled person via the study\'s own ID list, so with this on, stored sessions are identifiable health data, not anonymous analytics. Enable it only with documented participant authorization (consent covering ID-linked web tracking) confirmed by your IRB or privacy office, and only where hosting is permitted to hold identifiable health data (a BAA-covered server — point the Collector URL there if this site\'s host does not qualify). The rest of Beacon\'s privacy posture is unchanged, but exports, email reports, and journeys will contain the codes.', 'beacon-analytics'); ?>
+              <?php esc_html_e('a study code points to an enrolled person via the study\'s own ID list, so with this on, stored visits are identifiable health data, not anonymous analytics. Enable it only with documented participant authorization (consent covering ID-linked web tracking) confirmed by your IRB or privacy office, and only where hosting is permitted to hold identifiable health data (a BAA-covered server — point the Collector URL there if this site\'s host does not qualify). The rest of Beacon\'s privacy posture is unchanged, but exports, email reports, and journeys will contain the codes.', 'beacon-analytics'); ?>
             </p>
           </div>
         </section>
@@ -420,7 +422,7 @@ function beacon_render_settings(): void
                 'analytics' => __('Analytics summary (visits, pages, devices, locations, surveys)', 'beacon-analytics'),
                 'scan'      => __('Site scan results (open findings)', 'beacon-analytics'),
                 'funnels'   => __('Funnels', 'beacon-analytics'),
-                'journeys'  => __('Journeys (recent sessions and their steps)', 'beacon-analytics'),
+                'journeys'  => __('Journeys (visits and their steps)', 'beacon-analytics'),
             ];
             foreach ($beacon_content_opts as $beacon_k => $beacon_label) :
             ?>
@@ -468,7 +470,7 @@ function beacon_render_settings(): void
                       class="beacon-input beacon-code" aria-describedby="beacon_funnels_help"
                       placeholder="Breast pathway | /?sl=breast > event:survey_response"><?php echo esc_textarea($o['funnels']); ?></textarea>
             <p id="beacon_funnels_help" class="beacon-help">
-              <?php esc_html_e('Format: name | step > step > step. A step is a path prefix (like /pricing) or event:event_name. Results show on the Journeys screen: how many sessions complete each step in order.', 'beacon-analytics'); ?>
+              <?php esc_html_e('Format: name | step > step > step. A step is a path prefix (like /pricing) or event:event_name. Results show on the Journeys screen: how many visits complete each step in order.', 'beacon-analytics'); ?>
             </p>
           </div>
         </section>
@@ -523,6 +525,21 @@ function beacon_render_settings(): void
             <p id="beacon_policy_help" class="beacon-help">
               <?php esc_html_e('Format: pattern | severity | message. Severity: critical, serious, moderate, or minor. Wrap the pattern in /slashes/ for regex. A rule is a pattern and a message only — no URLs, no scripts, same guardrail as tags.', 'beacon-analytics'); ?>
             </p>
+          </div>
+        </section>
+
+        <section class="beacon-card">
+          <h2><?php esc_html_e('Service line names', 'beacon-analytics'); ?></h2>
+          <div class="beacon-field">
+            <label for="beacon_sl_names"><?php esc_html_e('One per line: link value | Name', 'beacon-analytics'); ?></label>
+            <textarea name="<?php echo esc_attr($name); ?>[service_line_names]" id="beacon_sl_names" rows="8"
+                      class="beacon-input beacon-code" aria-describedby="beacon_sl_names_help"
+                      placeholder="breast | Breast&#10;brst | Breast&#10;gyn | GYN"><?php echo esc_textarea($o['service_line_names']); ?></textarea>
+            <p id="beacon_sl_names_help" class="beacon-help">
+              <?php esc_html_e('Shows a real name instead of the link value (?sl=breast shows as "Breast") on the Service Lines screen, in Journeys, and in every report. Give two values the same name to merge them into one service line, for example a test value like brst. Applies to all data already recorded, not just new visits. Values without a name still show as-is.', 'beacon-analytics'); ?>
+            </p>
+            <?php $beacon_sln = beacon_service_line_names((string) $o['service_line_names']); ?>
+            <p class="beacon-help"><strong><?php echo esc_html(sprintf(/* translators: %d: count */ __('%d name(s) recognized.', 'beacon-analytics'), count($beacon_sln))); ?></strong></p>
           </div>
         </section>
 

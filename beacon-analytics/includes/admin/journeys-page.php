@@ -97,7 +97,7 @@ function beacon_journeys_list(string $base, string $range, string $entry, int $p
       <section class="beacon-card">
         <h2><?php esc_html_e('Funnels', 'beacon-analytics'); ?></h2>
         <?php if (!empty($funnels[0]['sampled'])) : ?>
-          <p class="beacon-help"><?php esc_html_e('High traffic range: funnel numbers are based on the 1,500 most recent sessions.', 'beacon-analytics'); ?></p>
+          <p class="beacon-help"><?php esc_html_e('High traffic range: funnel numbers are based on the 1,500 most recent visits.', 'beacon-analytics'); ?></p>
         <?php endif; ?>
         <?php foreach ($funnels as $f) : $first = max(1, (int) ($f['counts'][0] ?? 0)); ?>
           <div class="beacon-funnel">
@@ -116,7 +116,7 @@ function beacon_journeys_list(string $base, string $range, string $entry, int $p
                     <?php
                     echo esc_html(sprintf(
                         /* translators: 1: session count, 2: percent of first step */
-                        __('%1$s sessions (%2$d%%)', 'beacon-analytics'),
+                        __('%1$s visits (%2$d%%)', 'beacon-analytics'),
                         number_format_i18n($n),
                         $pct
                     ));
@@ -135,7 +135,7 @@ function beacon_journeys_list(string $base, string $range, string $entry, int $p
     <?php endif; ?>
 
     <section class="beacon-card">
-      <h2><?php esc_html_e('Sessions', 'beacon-analytics'); ?></h2>
+      <h2><?php esc_html_e('Visits', 'beacon-analytics'); ?></h2>
 
       <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" class="beacon-filters">
         <input type="hidden" name="page" value="beacon-journeys">
@@ -166,7 +166,7 @@ function beacon_journeys_list(string $base, string $range, string $entry, int $p
         <?php
         echo esc_html(sprintf(
             /* translators: 1: session count, 2: page, 3: total pages */
-            __('%1$s sessions match. Page %2$d of %3$d.', 'beacon-analytics'),
+            __('%1$s visits match. Page %2$d of %3$d.', 'beacon-analytics'),
             number_format_i18n($total),
             $pg,
             $pages
@@ -175,7 +175,7 @@ function beacon_journeys_list(string $base, string $range, string $entry, int $p
       </p>
 
       <?php if (!$sessions) : ?>
-        <p class="beacon-muted"><?php esc_html_e('No sessions match this range and filter.', 'beacon-analytics'); ?></p>
+        <p class="beacon-muted"><?php esc_html_e('No visits match this range and filter.', 'beacon-analytics'); ?></p>
       <?php else : ?>
         <table class="beacon-table">
           <thead>
@@ -232,7 +232,7 @@ function beacon_journeys_list(string $base, string $range, string $entry, int $p
           </tbody>
         </table>
         <?php if ($pages > 1) : ?>
-          <nav class="beacon-ranges" aria-label="<?php esc_attr_e('Session pages', 'beacon-analytics'); ?>" style="margin-top:1rem">
+          <nav class="beacon-ranges" aria-label="<?php esc_attr_e('Visit pages', 'beacon-analytics'); ?>" style="margin-top:1rem">
             <?php if ($pg > 1) : ?>
               <a class="beacon-chip beacon-chip-sm"
                  href="<?php echo esc_url(add_query_arg(['range' => $range, 'entry' => $entry, 'eq' => $eq, 'vis' => $vis, 'pg' => $pg - 1], $base)); ?>">
@@ -248,7 +248,7 @@ function beacon_journeys_list(string $base, string $range, string $entry, int $p
           </nav>
         <?php endif; ?>
         <p class="beacon-help">
-          <?php esc_html_e('Every visit in the retention window is reachable here. Visits with Do Not Track have no session and are counted only in totals.', 'beacon-analytics'); ?>
+          <?php esc_html_e('Every visit in the retention window is reachable here. Browsers with Do Not Track on have no visit and are counted only in pageview totals.', 'beacon-analytics'); ?>
         </p>
       <?php endif; ?>
     </section>
@@ -287,14 +287,14 @@ function beacon_journeys_detail(string $session_id, string $base, string $range,
     <p>
       <a class="beacon-btn" href="<?php echo esc_url(add_query_arg(['range' => $range, 'entry' => $entry, 'eq' => $eq, 'vis' => $vis, 'pg' => $pg], $base)); ?>">
         <span class="dashicons dashicons-arrow-left-alt" aria-hidden="true"></span>
-        <?php esc_html_e('All sessions', 'beacon-analytics'); ?>
+        <?php esc_html_e('All visits', 'beacon-analytics'); ?>
       </a>
     </p>
 
     <section class="beacon-card">
-      <h2><?php esc_html_e('Session journey', 'beacon-analytics'); ?></h2>
+      <h2><?php esc_html_e('Visit journey', 'beacon-analytics'); ?></h2>
       <?php if (!$steps) : ?>
-        <p class="beacon-muted"><?php esc_html_e('Session not found (it may have been pruned).', 'beacon-analytics'); ?></p>
+        <p class="beacon-muted"><?php esc_html_e('Visit not found (it may have been pruned).', 'beacon-analytics'); ?></p>
       <?php else : ?>
         <ol class="beacon-steps">
           <?php foreach ($steps as $i => $st) : ?>

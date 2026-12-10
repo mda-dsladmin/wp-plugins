@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Beacon Analytics
  * Description:       Self-hosted, privacy-first analytics that live entirely inside this WordPress site. Collector, tracker, tag manager, and dashboard — no third-party calls, no cookies, no IPs stored.
- * Version:           1.26.0
+ * Version:           1.28.1
  * Requires at least: 6.0
  * Requires PHP:      8.0
  * Author:            Montez French
@@ -38,7 +38,7 @@ if (!defined('ABSPATH')) {
 
 const BEACON_OPT     = 'beacon_analytics_settings';
 const BEACON_SALT    = 'beacon_analytics_salt';
-const BEACON_VERSION = '1.26.0';
+const BEACON_VERSION = '1.28.1';
 
 define('BEACON_FILE', __FILE__);
 define('BEACON_DIR', plugin_dir_path(__FILE__));
@@ -135,6 +135,9 @@ function beacon_settings(): array
         'update_token'         => '',
         // Report tabs switched OFF (comma list of keys). Blank = all tabs on.
         'report_tabs_off'      => '',
+        // Display names for service line link values, one per line:
+        // "breast | Breast". Values sharing a name merge into one line.
+        'service_line_names'   => '',
     ];
     $saved = get_option(BEACON_OPT, []);
     return is_array($saved) ? array_merge($defaults, $saved) : $defaults;

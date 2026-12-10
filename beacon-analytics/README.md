@@ -29,7 +29,7 @@ automatically on the next page load. Data and settings are kept.
 
 ## The four screens
 
-**Dashboard** - pageviews, unique visitors, sessions, pageviews in the last
+**Dashboard** - pageviews, unique visitors, visits, pageviews in the last
 30 minutes, a daily chart, top pages, entry pages, exit pages, referrers,
 countries and US states (if the location database is installed), devices,
 browsers and operating systems with major versions, screen-size buckets,
@@ -43,11 +43,11 @@ palette in both light and dark mode; no chart service is ever called.
 Buttons: Export CSV, Print report (use "Save as PDF" in the print dialog
 to make the manager-ready PDF), and a light/dark toggle.
 
-**Journeys** - recent anonymous sessions. Click one to see its steps in
+**Journeys** - recent anonymous visits. Click one to see its steps in
 order: pages viewed, events fired, with timestamps. This is one visit by one
 anonymous session. It is not possible to look up a person or follow a
 visitor across days; the data model prevents it (see the security doc).
-Funnels you define in Settings show here too, with how many sessions
+Funnels you define in Settings show here too, with how many visits
 complete each step in order.
 
 **Site Scan** - crawls your own published pages on demand or weekly and
@@ -335,3 +335,44 @@ when service lines exist, since those tabs already hold the same numbers.
 The Journeys tabs have fixed names so Excel formulas and pivots that point
 at them keep working; the visit count is on the Overview tab. CSV and PDF
 show the combined tabs as separate tables.
+
+## Service line names (v1.27.0)
+
+Settings > Service line names maps link values to display names, one per
+line: "breast | Breast". Values that share a name merge into one service
+line (handy for test values like brst). Names apply everywhere service
+lines appear (Service Lines screen, Journeys, every report tab) and to data
+already recorded, since they are applied when reports are read. The
+"Pageviews by entry link" tab now has one column per named service line,
+and its leftover column is labeled "organic". Lines containing "http" or
+"<" are ignored, like every other settings box.
+
+## How to read this tab, and "Visits" everywhere (v1.28.0)
+
+Every Excel report (emailed or exported from the dashboard) now has a
+"How to read this" tab right after Overview. It explains, in plain words,
+the key terms (pageview, visit, visitor, journey, service line, organic,
+event, who is not counted, dates and times) and then every tab and column
+that is actually in that report. Text that depends on settings (logged-in
+exclusion, Do Not Track mode, retention days, visit timeout, study code) is
+read live, so it always matches the site. Emailed PDFs print the same
+definitions on their last pages. CSV stays plain data and has no
+definitions. Switch the tab off in Settings > Report tabs.
+
+Wording: "Sessions" is now "Visits" in report headers, the dashboard, and
+the Journeys screen. The journey tab is now "Journeys: visits" (sheet name
+"Journeys visits") and its ID column is "Visit ID". Pivot tables or
+formulas that pointed at the old "Journeys sessions" sheet or "Session"
+column need that one rename. Counts did not change.
+
+
+## Report disclaimer (v1.28.1)
+
+Every report carries a "Please note" line: first row of the Overview tab,
+first row of "How to read this", under the title in the PDF, in CSV, and in
+the email body. On staging, development, or local copies (WordPress
+environment type, or hosts like *.flywheelstaging.com, staging./dev./test.
+subdomains, .local) it says the numbers come from testing and are not
+results. On live sites it says counts are estimates and run lower than real
+traffic because some visitors are not counted on purpose. Developers can
+force either wording with the beacon_is_staging filter.

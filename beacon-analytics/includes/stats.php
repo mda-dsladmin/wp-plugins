@@ -256,7 +256,16 @@ function beacon_entry_filter_sql(string $entry, string $query, string $vh = ''):
         $params[] = $wpdb->esc_like($entry) . '%';
     }
     $query = ltrim($query, '?');
-    if ($query !== '' && str_contains($query, '=')) {
+    if (str_contains($query, ',') && str_contains($query, '=')) {
+        // "sl=breast,sl=brst": a service line made of several link values.
+        $ors = [];
+        foreach (array_filter(array_map('trim', explode(',', $query))) as $pair) {
+            $q    = $wpdb->esc_like(ltrim($pair, '?'));
+            $ors[] = '(fe.path LIKE %s OR fe.path LIKE %s OR fe.path LIKE %s OR fe.path LIKE %s)';
+            array_push($params, '%?' . $q, '%?' . $q . '&%', '%&' . $q, '%&' . $q . '&%');
+        }
+        $sql .= ' AND (' . implode(' OR ', $ors) . ')';
+    } elseif ($query !== '' && str_contains($query, '=')) {
         // "sl=breast" matches that exact pair, so it does not also catch
         // "sl=undiagnosed-breast" or "sl=breast-recon".
         $q        = $wpdb->esc_like($query);
@@ -562,7 +571,12 @@ function beacon_get_entry_link_series(string $range, int $max_cols = 25): array
         return [];
     }
 
-    // Columns: busiest entry links first.
+    // One column per service line (so "brst" and "breast" merge when both
+    // are named "Breast" in settings), busiest first.
+    foreach ($rows as &$r) {
+        $r['entry'] = beacon_service_line_label((string) $r['entry']);
+    }
+    unset($r);
     $tot = [];
     foreach ($rows as $r) {
         $tot[$r['entry']] = ($tot[$r['entry']] ?? 0) + (int) $r['views'];
@@ -573,16 +587,14 @@ function beacon_get_entry_link_series(string $range, int $max_cols = 25): array
     $grid = [];
     foreach ($rows as $r) {
         if (in_array($r['entry'], $cols, true)) {
-            $grid[$r['day']][$r['entry']] = (int) $r['views'];
+            $grid[$r['day']][$r['entry']] = ($grid[$r['day']][$r['entry']] ?? 0) + (int) $r['views'];
         }
     }
 
-    $headers = [__('Day', 'beacon-analytics'), __('Total views', 'beacon-analytics')];
-    foreach ($cols as $c) {
-        $q = (string) parse_url($c, PHP_URL_QUERY);           // "sl=gyn"
-        $headers[] = $q !== '' ? $q : $c;
-    }
-    $headers[] = __('Other', 'beacon-analytics');
+    $headers = array_merge([__('Day', 'beacon-analytics'), __('Total views', 'beacon-analytics')], $cols);
+    // Everything else: visits that did not start on a service line link
+    // (plus Do-Not-Track hits, which have no visit).
+    $headers[] = beacon_organic_label();
 
     $out = [];
     foreach (beacon_get_summary($range, 1)['series'] as $d) {   // zero-filled days
@@ -732,9 +744,57 @@ function beacon_service_line_label(string $entry): string
     parse_str($q, $parts);
     if (count($parts) === 1) {
         $v = (string) reset($parts);
-        return $v !== '' ? $v : $q;
+        if ($v === '') {
+            return $q;
+        }
+        // Settings > Service line names: "breast | Breast" shows the real
+        // name, and several values with the same name ("brst | Breast")
+        // merge into one service line everywhere. Applied when reports are
+        // read, so it also tidies data recorded before the names were set.
+        $names = beacon_service_line_names();
+        return $names[strtolower($v)] ?? $v;
     }
     return $q;
+}
+
+/**
+ * Parse Settings > Service line names. One per line: "value | Name".
+ * Same guardrail as every settings box: lines with "http" or "<" are
+ * ignored. Invisible characters from copy-paste are normalized first.
+ *
+ * @return array<string,string> lowercase value => display name
+ */
+function beacon_service_line_names(?string $text = null): array
+{
+    static $cache = null;
+    if ($text === null && $cache !== null) {
+        return $cache;
+    }
+    $raw = $text ?? (string) (beacon_settings()['service_line_names'] ?? '');
+    $raw = (string) preg_replace('/[\x{00A0}\x{2000}-\x{200D}\x{FEFF}]/u', ' ', $raw);
+    $map = [];
+    foreach (preg_split('/\r\n|\r|\n/', $raw) as $line) {
+        $line = trim($line);
+        if ($line === '' || stripos($line, 'http') !== false || str_contains($line, '<')) {
+            continue;
+        }
+        $parts = array_map('trim', explode('|', $line, 2));
+        if (count($parts) < 2) {
+            continue;
+        }
+        $value = strtolower(ltrim($parts[0], '?'));
+        if (str_contains($value, '=')) {
+            $value = substr($value, strpos($value, '=') + 1); // allow "sl=breast"
+        }
+        $name = mb_substr(trim(strip_tags($parts[1])), 0, 60);
+        if (preg_match('/^[a-z0-9_-]{1,60}$/', $value) && $name !== '') {
+            $map[$value] = $name;
+        }
+    }
+    if ($text === null) {
+        $cache = $map;
+    }
+    return $map;
 }
 
 /**
@@ -796,8 +856,11 @@ function beacon_get_service_line_data(string $range, int $max_groups = 20, int $
         $ts  = strtotime((string) $r['created_at'] . ' UTC');
         if (!isset($visits[$sid])) {
             $grp = $label_for((string) $r['entry']);
-            if ($grp !== $none && !isset($queries[$grp])) {
-                $queries[$grp] = (string) parse_url((string) $r['entry'], PHP_URL_QUERY);
+            if ($grp !== $none) {
+                $qq = (string) parse_url((string) $r['entry'], PHP_URL_QUERY);
+                if (!in_array($qq, $queries[$grp] ?? [], true)) {
+                    $queries[$grp][] = $qq;
+                }
             }
             $visits[$sid] = [
                 'group' => $grp, 'device' => (string) $r['device'],

@@ -28,6 +28,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once BEACON_DIR . 'includes/report-definitions.php';
+
 const BEACON_REPORT_LAST = 'beacon_report_last_sent';
 
 /** The selectable schedules: key => [days, label]. */
@@ -79,6 +81,7 @@ function beacon_report_sections(string $range, array $content, bool $deep = fals
     global $wpdb;
     // stats.php normally loads only in wp-admin; cron runs outside it.
     require_once BEACON_DIR . 'includes/stats.php';
+    require_once BEACON_DIR . 'includes/report-definitions.php';
 
     $sections = [];
     $days     = beacon_range_to_days($range);
@@ -87,18 +90,20 @@ function beacon_report_sections(string $range, array $content, bool $deep = fals
         'key' => 'about', 'title' => __('About this report', 'beacon-analytics'),
         'headers' => [],
         'rows'    => [
+            [beacon_report_note_label(), beacon_report_disclaimer()],
             [__('Site', 'beacon-analytics'), home_url('/')],
             [__('Period', 'beacon-analytics'), $range === 'all'
                 ? __('All time (everything still stored)', 'beacon-analytics')
                 : sprintf(/* translators: %d: days */ __('Last %d days', 'beacon-analytics'), $days)],
             [__('Generated', 'beacon-analytics'), wp_date('Y-m-d H:i')],
+            [__('What the numbers mean', 'beacon-analytics'), __('See "How to read this" (the next tab in Excel, the last pages in the PDF).', 'beacon-analytics')],
         ],
     ];
 
     if (in_array('analytics', $content, true)) {
         $d = beacon_get_summary($range, 200); // deep tables: nothing falls below a top-10 cut
         $sections[] = ['key' => 'totals', 'title' => __('Totals', 'beacon-analytics'),
-            'headers' => [__('Pageviews', 'beacon-analytics'), __('Unique visitors', 'beacon-analytics'), __('Sessions', 'beacon-analytics')],
+            'headers' => [__('Pageviews', 'beacon-analytics'), __('Unique visitors', 'beacon-analytics'), __('Visits', 'beacon-analytics')],
             'rows' => [[(int) $d['totals']['pageviews'], (int) $d['totals']['visitors'], (int) $d['totals']['sessions']]]];
         $sections[] = ['key' => 'series', 'title' => __('Pageviews by day', 'beacon-analytics'),
             'headers' => [__('Day', 'beacon-analytics'), __('Views', 'beacon-analytics')],
@@ -110,8 +115,8 @@ function beacon_report_sections(string $range, array $content, bool $deep = fals
         }
         $simple = [
             ['top_pages', __('Top pages', 'beacon-analytics'),    __('Path', 'beacon-analytics'),    __('Views', 'beacon-analytics'),    $d['top_pages']],
-            ['entries', __('Entry pages', 'beacon-analytics'),  __('Path', 'beacon-analytics'),    __('Sessions', 'beacon-analytics'), $d['entries']],
-            ['exits', __('Exit pages', 'beacon-analytics'),   __('Path', 'beacon-analytics'),    __('Sessions', 'beacon-analytics'), $d['exits']],
+            ['entries', __('Entry pages', 'beacon-analytics'),  __('Path', 'beacon-analytics'),    __('Visits', 'beacon-analytics'), $d['entries']],
+            ['exits', __('Exit pages', 'beacon-analytics'),   __('Path', 'beacon-analytics'),    __('Visits', 'beacon-analytics'), $d['exits']],
             ['referrers', __('Referrers', 'beacon-analytics'),    __('Source', 'beacon-analytics'),  __('Views', 'beacon-analytics'),    $d['referrers']],
             ['devices', __('Devices', 'beacon-analytics'),      __('Device', 'beacon-analytics'),  __('Views', 'beacon-analytics'),    $d['devices']],
             ['browsers', __('Browsers', 'beacon-analytics'),     __('Browser', 'beacon-analytics'), __('Views', 'beacon-analytics'),    $d['browsers']],
@@ -190,7 +195,7 @@ function beacon_report_sections(string $range, array $content, bool $deep = fals
                 $rows[] = [($step['type'] === 'event' ? 'event: ' : '') . $step['value'], (int) $f['counts'][$i]];
             }
             $sections[] = ['key' => 'funnels', 'title' => sprintf(/* translators: %s: funnel name */ __('Funnel: %s', 'beacon-analytics'), $f['name']),
-                'headers' => [__('Step', 'beacon-analytics'), __('Sessions reaching it', 'beacon-analytics')],
+                'headers' => [__('Step', 'beacon-analytics'), __('Visits reaching it', 'beacon-analytics')],
                 'rows' => $rows];
         }
     }
@@ -242,7 +247,22 @@ function beacon_report_sections(string $range, array $content, bool $deep = fals
     $keep = static fn($s) => ($s['key'] ?? '') === 'about' || !in_array($s['key'] ?? '', $off, true);
     $sections = array_values(array_filter($sections, $keep));
     $sections = beacon_report_consolidate($sections);
-    return array_values(array_filter($sections, $keep));
+    $sections = array_values(array_filter($sections, $keep));
+
+    // "How to read this": right after Overview, explaining only the tabs
+    // this report holds. Can be switched off in Settings > Report tabs.
+    if (!in_array(BEACON_DEFS_KEY, $off, true)) {
+        array_splice($sections, 1, 0, [beacon_report_definitions($sections, $deep)]);
+    } else {
+        // No definitions tab: drop the Overview row that points to it.
+        $drop = static fn(array $rows) => array_values(array_filter($rows,
+            static fn($r) => ($r[0] ?? '') !== __('What the numbers mean', 'beacon-analytics')));
+        $sections[0]['rows'] = $drop($sections[0]['rows']);
+        foreach ($sections[0]['blocks'] ?? [] as $bi => $b) {
+            $sections[0]['blocks'][$bi]['rows'] = $drop($b['rows']);
+        }
+    }
+    return $sections;
 }
 
 /**
@@ -307,7 +327,7 @@ function beacon_report_flatten(array $sections): array
 {
     $flat = [];
     foreach ($sections as $s) {
-        if (!empty($s['xlsx_only'])) {
+        if (!empty($s['xlsx_only']) || ($s['key'] ?? '') === BEACON_DEFS_KEY) {
             continue;
         }
         if (!empty($s['blocks'])) {
@@ -340,9 +360,10 @@ function beacon_report_tab_choices(): array
         'sl_compare'        => __('Service lines compare', 'beacon-analytics'),
         'sl_sheets'         => __('One tab per service line (Excel only)', 'beacon-analytics'),
         'funnels'           => __('Funnels', 'beacon-analytics'),
+        'definitions'       => __('How to read this (definitions; Excel and PDF)', 'beacon-analytics'),
         'scan_counts'       => __('Site scan: findings by severity', 'beacon-analytics'),
         'scan_findings'     => __('Site scan: open findings', 'beacon-analytics'),
-        'journey_sessions'  => __('Journeys: sessions', 'beacon-analytics'),
+        'journey_sessions'  => __('Journeys: visits', 'beacon-analytics'),
         'journey_steps'     => __('Journeys: steps', 'beacon-analytics'),
     ];
 }
@@ -517,7 +538,7 @@ function beacon_report_journey_sections(string $range, bool $deep = false): arra
     $sessions = beacon_get_sessions($range, '', 1, $max_sessions);
     $out      = [];
 
-    $head = [__('Started', 'beacon-analytics'), __('Session', 'beacon-analytics'), __('Service line', 'beacon-analytics'), __('Visitor', 'beacon-analytics')];
+    $head = [__('Started', 'beacon-analytics'), __('Visit ID', 'beacon-analytics'), __('Service line', 'beacon-analytics'), __('Visitor', 'beacon-analytics')];
     if ($study_on) {
         $head[] = __('Study code', 'beacon-analytics');
     }
@@ -545,7 +566,7 @@ function beacon_report_journey_sections(string $range, bool $deep = false): arra
         // Fixed tab name, so Excel formulas and pivots that point at this
         // tab keep working from one export to the next. The visit count is
         // on the Overview tab ('note' below).
-        'title' => __('Journeys: sessions', 'beacon-analytics'),
+        'title' => __('Journeys: visits', 'beacon-analytics'),
         'note'  => count($rows) >= $max_sessions
             ? sprintf(/* translators: %d: count */ __('Most recent %s visits (the limit)', 'beacon-analytics'), number_format_i18n(count($rows)))
             : sprintf(/* translators: %d: count */ __('All %s visits in this period', 'beacon-analytics'), number_format_i18n(count($rows))),
@@ -619,12 +640,12 @@ function beacon_report_journey_sections(string $range, bool $deep = false): arra
     $out[] = ['key' => 'journey_steps',
         'title' => __('Journeys: steps', 'beacon-analytics'),
         'headers' => $deep
-            ? [__('Session', 'beacon-analytics'), __('Service line', 'beacon-analytics'), __('Visitor', 'beacon-analytics'), __('#', 'beacon-analytics'),
+            ? [__('Visit ID', 'beacon-analytics'), __('Service line', 'beacon-analytics'), __('Visitor', 'beacon-analytics'), __('#', 'beacon-analytics'),
                 __('Time', 'beacon-analytics'), __('Type', 'beacon-analytics'), __('Page', 'beacon-analytics'),
                 __('Event', 'beacon-analytics'), __('Label', 'beacon-analytics'),
                 __('Question', 'beacon-analytics'), __('Answer', 'beacon-analytics'),
                 __('On page (s)', 'beacon-analytics')]
-            : [__('Session', 'beacon-analytics'), __('Service line', 'beacon-analytics'), __('Visitor', 'beacon-analytics'), __('#', 'beacon-analytics'),
+            : [__('Visit ID', 'beacon-analytics'), __('Service line', 'beacon-analytics'), __('Visitor', 'beacon-analytics'), __('#', 'beacon-analytics'),
                 __('Time', 'beacon-analytics'), __('Type', 'beacon-analytics'),
                 __('On page (s)', 'beacon-analytics'), __('Step', 'beacon-analytics')],
         'rows' => $rows];
@@ -660,6 +681,9 @@ function beacon_report_write_csv(array $sections, string $path): bool
             fputcsv($out, array_map('beacon_report_csv_cell', array_map('strval', $s['headers'])), ',', '"', '');
         }
         foreach ($s['rows'] as $r) {
+            if (($r[0] ?? '') === __('What the numbers mean', 'beacon-analytics')) {
+                continue; // CSV has no definitions tab to point to
+            }
             fputcsv($out, array_map('beacon_report_csv_cell', array_map('strval', array_values($r))), ',', '"', '');
         }
         fputcsv($out, [], ',', '"', '');
@@ -710,8 +734,20 @@ function beacon_xlsx_sheet(array $section): string
     } elseif ($section['headers']) {
         $rows[] = ['cells' => $section['headers'], 'style' => 1];
     }
+    $body_style = !empty($section['wrap']) ? 2 : 0;
     foreach ($section['rows'] as $r) {
-        $rows[] = ['cells' => array_values($r), 'style' => 0];
+        $rows[] = ['cells' => array_values($r), 'style' => $body_style];
+    }
+
+    // Column widths: a section can set its own (the definitions tab needs
+    // a wide last column); otherwise a wide first column and even rest.
+    if (!empty($section['widths'])) {
+        $cols = '';
+        foreach (array_values($section['widths']) as $ci => $w) {
+            $cols .= '<col min="' . ($ci + 1) . '" max="' . ($ci + 1) . '" width="' . (int) $w . '" customWidth="1"/>';
+        }
+    } else {
+        $cols = '<col min="1" max="1" width="52" customWidth="1"/><col min="2" max="12" width="20" customWidth="1"/>';
     }
 
     $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -722,7 +758,7 @@ function beacon_xlsx_sheet(array $section): string
          . '<sheetViews><sheetView workbookViewId="0" zoomScale="130" zoomScaleNormal="130">'
          . ($section['headers'] ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' : '')
          . '</sheetView></sheetViews>'
-         . '<cols><col min="1" max="1" width="52" customWidth="1"/><col min="2" max="12" width="20" customWidth="1"/></cols>'
+         . '<cols>' . $cols . '</cols>'
          . '<sheetData>';
     foreach ($rows as $ri => $row) {
         $xml .= '<row r="' . ($ri + 1) . '">';
@@ -816,7 +852,9 @@ function beacon_report_write_xlsx(array $sections, string $path): bool
         . '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
         . '<borders count="1"><border/></borders>'
         . '<cellStyleXfs count="1"><xf/></cellStyleXfs>'
-        . '<cellXfs count="2"><xf xfId="0"/><xf xfId="0" fontId="1" applyFont="1"/></cellXfs>'
+        // 0 = plain, 1 = bold red header, 2 = wrapped text, top-aligned
+        . '<cellXfs count="3"><xf xfId="0"/><xf xfId="0" fontId="1" applyFont="1"/>'
+        . '<xf xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs>'
         . '</styleSheet>');
     return $zip->close();
 }
@@ -837,6 +875,14 @@ function beacon_pdf_text(string $v): string
 function beacon_report_write_pdf(array $sections, string $path, string $title): bool
 {
     $W = 612.0; $H = 792.0; $MARGIN = 54.0; $CW = $W - 2 * $MARGIN;
+
+    // Definitions print on their own pages at the end, as wrapped text.
+    $defs = null;
+    foreach ($sections as $s) {
+        if (($s['key'] ?? '') === (defined('BEACON_DEFS_KEY') ? BEACON_DEFS_KEY : 'definitions')) {
+            $defs = $s;
+        }
+    }
 
     // A Letter page fits about 8 columns. Wider tables (one column per
     // service line) are split into parts that repeat the first column.
@@ -912,7 +958,48 @@ function beacon_report_write_pdf(array $sections, string $path, string $title): 
         return $xw;
     };
 
+    $wrap = static function (string $text, float $size, float $width): array {
+        $max   = max(20, (int) floor($width / ($size * 0.55)));
+        $out   = [];
+        $cur   = '';
+        foreach (preg_split('/\s+/', trim($text)) as $word) {
+            if ($cur !== '' && mb_strlen($cur . ' ' . $word) > $max) {
+                $out[] = $cur;
+                $cur   = $word;
+            } else {
+                $cur = $cur === '' ? $word : $cur . ' ' . $word;
+            }
+        }
+        if ($cur !== '') {
+            $out[] = $cur;
+        }
+        return $out;
+    };
+
+    // Long note rows (the disclaimer, the pointer to the definitions) would
+    // be cut off in a two-column table, so they print wrapped under the title.
+    $note_labels = [beacon_report_note_label(), __('What the numbers mean', 'beacon-analytics')];
+    $notes = [];
+    foreach ($sections as $si => $s) {
+        if (($s['key'] ?? '') !== 'about') {
+            continue;
+        }
+        foreach ($s['rows'] as $ri => $r) {
+            if (in_array($r[0] ?? '', $note_labels, true)) {
+                $notes[] = (string) ($r[1] ?? '');
+                unset($sections[$si]['rows'][$ri]);
+            }
+        }
+        $sections[$si]['rows'] = array_values($sections[$si]['rows']);
+    }
+
     $line([$title], $columns(1), 16.0, 2, 'r');
+    foreach ($notes as $ni => $note) {
+        foreach ($wrap($note, $ni === 0 ? 9.5 : 8.5, $CW) as $l) {
+            $line([$l], $columns(1), $ni === 0 ? 9.5 : 8.5, $ni === 0 ? 2 : 1, $ni === 0 ? 'r' : 'k');
+        }
+        $y -= 2;
+    }
     $y -= 4;
     foreach ($sections as $s) {
         if ($y < $MARGIN + 60) {
@@ -927,6 +1014,36 @@ function beacon_report_write_pdf(array $sections, string $path, string $title): 
         }
         foreach ($s['rows'] as $r) {
             $line(array_map('strval', array_values($r)), $xw, 8.5, 1, 'k');
+        }
+    }
+
+    // "How to read this": tab name as a red heading, then each item in
+    // bold with its meaning wrapped underneath. Starts on a fresh page.
+    if ($defs && $defs['rows']) {
+        $newpage();
+        $line([(string) $defs['title']], $columns(1), 14.0, 2, 'r');
+        $y -= 2;
+        $indent = [[14.0, $CW - 14.0]];
+        $last_tab = null;
+        foreach ($defs['rows'] as $r) {
+            [$tab, $item, $text] = array_map('strval', array_values($r) + ['', '', '']);
+            if ($tab !== $last_tab) {
+                if ($y < $MARGIN + 60) {
+                    $newpage();
+                }
+                $y -= 6;
+                $line([$tab], $columns(1), 11.5, 2, 'r');
+                $last_tab = $tab;
+            }
+            $lines = $wrap($text, 8.5, $CW - 14.0);
+            if ($y < $MARGIN + 9.0 * 1.45 * (count($lines) + 1)) {
+                $newpage(); // keep an item with its text
+            }
+            $line([$item], $columns(1), 9.0, 2, 'k');
+            foreach ($lines as $l) {
+                $line([$l], $indent, 8.5, 1, 'k');
+            }
+            $y -= 2;
         }
     }
     $newpage(); // flush the last page
@@ -1027,8 +1144,10 @@ function beacon_send_report(int $days, string $reason): bool
     if ($tot['pageviews'] !== null) {
         $body .= '<p style="font-size:15px;margin:14px 0"><strong>' . number_format_i18n($tot['pageviews']) . '</strong> pageviews &middot; <strong>'
                . number_format_i18n($tot['visitors']) . '</strong> visitors &middot; <strong>'
-               . number_format_i18n($tot['sessions']) . '</strong> sessions</p>';
+               . number_format_i18n($tot['sessions']) . '</strong> visits</p>';
     }
+    $body .= '<p style="background:#fff4e5;border-left:4px solid #DA291C;padding:8px 12px;margin:14px 0"><strong>'
+           . esc_html(beacon_report_note_label()) . ':</strong> ' . esc_html(beacon_report_disclaimer()) . '</p>';
     $body .= '<p>The full report is attached (' . esc_html(strtoupper(pathinfo($file, PATHINFO_EXTENSION))) . '). '
            . 'It holds the same de-identified totals as the dashboard &mdash; no personal data.</p>';
     $body .= '<p style="color:#767676;font-size:12px">Sent automatically by the Beacon Analytics plugin on '

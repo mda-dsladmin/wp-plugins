@@ -113,7 +113,7 @@ function beacon_render_service_lines(): void
 
       <?php if (isset($d['queries'][$pick])) : ?>
         <p>
-          <a class="beacon-btn" href="<?php echo esc_url(add_query_arg(['page' => 'beacon-journeys', 'range' => in_array($range, ['1d', '7d', '30d', 'all'], true) ? $range : 'all', 'eq' => $d['queries'][$pick]], admin_url('admin.php'))); ?>">
+          <a class="beacon-btn" href="<?php echo esc_url(add_query_arg(['page' => 'beacon-journeys', 'range' => in_array($range, ['1d', '7d', '30d', 'all'], true) ? $range : 'all', 'eq' => implode(',', $d['queries'][$pick])], admin_url('admin.php'))); ?>">
             <span class="dashicons dashicons-randomize" aria-hidden="true"></span>
             <?php echo esc_html(sprintf(/* translators: %s: service line */ __('View the %s journeys', 'beacon-analytics'), $pick)); ?>
           </a>

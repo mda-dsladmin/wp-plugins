@@ -121,7 +121,7 @@ function beacon_render_dashboard(): void
         $cards = [
             [__('Pageviews', 'beacon-analytics'), (int) $t['pageviews'], 'visibility'],
             [__('Unique visitors', 'beacon-analytics'), (int) $t['visitors'], 'admin-users'],
-            [__('Sessions', 'beacon-analytics'), (int) $t['sessions'], 'clock'],
+            [__('Visits', 'beacon-analytics'), (int) $t['sessions'], 'clock'],
             [__('Pageviews, last 30 min', 'beacon-analytics'), (int) $data['realtime']['pageviews'], 'marker'],
         ];
         if ($data['avg_load'] > 0) {
@@ -198,7 +198,7 @@ function beacon_render_dashboard(): void
             $data['entries'],
             'path',
             'views',
-            __('Sessions', 'beacon-analytics')
+            __('Visits', 'beacon-analytics')
         );
         beacon_dash_table(
             __('Exit pages', 'beacon-analytics'),
@@ -206,7 +206,7 @@ function beacon_render_dashboard(): void
             $data['exits'],
             'path',
             'views',
-            __('Sessions', 'beacon-analytics')
+            __('Visits', 'beacon-analytics')
         );
         if (beacon_geo_available()) {
             beacon_dash_table(
