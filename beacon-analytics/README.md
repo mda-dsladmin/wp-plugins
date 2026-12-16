@@ -376,3 +376,17 @@ subdomains, .local) it says the numbers come from testing and are not
 results. On live sites it says counts are estimates and run lower than real
 traffic because some visitors are not counted on purpose. Developers can
 force either wording with the beacon_is_staging filter.
+
+## Hover notes on every tab (v1.29.0)
+
+Excel reports now carry the definitions where they are needed: hover over
+a header, block title, or special value (like "(direct)", "organic", or an
+event name such as video_click) that has a small red triangle in its
+corner, and a note explains it. The first cell of each tab also says what
+the whole tab shows. The "How to read this" tab keeps only what every tab
+shares: the "Please note" disclaimer and the key words (visit, visitor,
+journey, service line, organic, who is not counted, dates). PDFs cannot
+show hover notes, so they still print every tab's notes on their last
+pages. CSV stays plain data. Notes are standard Excel notes, so they work
+in Excel (Windows, Mac, web), Google Sheets, and LibreOffice, and they do
+not change the table layout, filters, or pivots.

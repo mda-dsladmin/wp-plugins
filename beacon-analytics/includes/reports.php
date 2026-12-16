@@ -96,7 +96,7 @@ function beacon_report_sections(string $range, array $content, bool $deep = fals
                 ? __('All time (everything still stored)', 'beacon-analytics')
                 : sprintf(/* translators: %d: days */ __('Last %d days', 'beacon-analytics'), $days)],
             [__('Generated', 'beacon-analytics'), wp_date('Y-m-d H:i')],
-            [__('What the numbers mean', 'beacon-analytics'), __('See "How to read this" (the next tab in Excel, the last pages in the PDF).', 'beacon-analytics')],
+            [__('What the numbers mean', 'beacon-analytics'), __('In Excel, hover over any header with a small red triangle in its corner to see what it means. Shared terms are on "How to read this" (the next tab in Excel, the last pages in the PDF).', 'beacon-analytics')],
         ],
     ];
 
@@ -714,29 +714,63 @@ function beacon_xlsx_esc(string $v): string
 }
 
 /** One worksheet's XML from a section. */
-function beacon_xlsx_sheet(array $section): string
+function beacon_xlsx_sheet(array $section, ?array &$notes = null): string
 {
     $rows = [];
     if (!empty($section['blocks'])) {
         // Several small tables stacked on one sheet: title, header, rows,
         // blank line. (No frozen header or filter: there are many headers.)
         foreach ($section['blocks'] as $b) {
-            $rows[] = ['cells' => [(string) $b['title']], 'style' => 1];
+            $rows[] = ['cells' => [(string) $b['title']], 'style' => 1, 'kind' => 'title'];
             if ($b['headers']) {
-                $rows[] = ['cells' => $b['headers'], 'style' => 1];
+                $rows[] = ['cells' => $b['headers'], 'style' => 1, 'kind' => 'header'];
             }
             foreach ($b['rows'] as $br) {
-                $rows[] = ['cells' => array_values($br), 'style' => 0];
+                $rows[] = ['cells' => array_values($br), 'style' => 0, 'kind' => 'data'];
             }
-            $rows[] = ['cells' => [], 'style' => 0];
+            $rows[] = ['cells' => [], 'style' => 0, 'kind' => 'data'];
         }
         $section['headers'] = [];
     } elseif ($section['headers']) {
-        $rows[] = ['cells' => $section['headers'], 'style' => 1];
+        $rows[] = ['cells' => $section['headers'], 'style' => 1, 'kind' => 'header'];
     }
     $body_style = !empty($section['wrap']) ? 2 : 0;
     foreach ($section['rows'] as $r) {
-        $rows[] = ['cells' => array_values($r), 'style' => $body_style];
+        $rows[] = ['cells' => array_values($r), 'style' => $body_style, 'kind' => 'data'];
+    }
+
+    // Hover notes (Excel "notes", the red corner triangle): what the tab,
+    // each header, and a few special values mean, right where they are.
+    // Each distinct text gets one note, at its first appearance.
+    $notes = [];
+    if (($section['key'] ?? '') !== (defined('BEACON_DEFS_KEY') ? BEACON_DEFS_KEY : 'definitions')
+        && function_exists('beacon_report_notes')) {
+        $n    = beacon_report_notes($section);
+        $done = [];
+        foreach ($rows as $ri => $row) {
+            foreach ($row['cells'] as $ci => $cell) {
+                $text = is_string($cell) ? $cell : (string) $cell;
+                if ($text === '' || isset($done[$text]) || ($row['kind'] === 'data' && $ci > 0)) {
+                    continue;
+                }
+                $note = $n['cells'][$text] ?? '';
+                if ($note === '' && $row['kind'] === 'header' && $ci > 0) {
+                    $note = $n['other']; // per-service-line columns
+                }
+                if ($note !== '') {
+                    $done[$text] = true;
+                    $notes[$ri . ':' . $ci] = [$ri, $ci, $note];
+                }
+            }
+        }
+        if ($n['tab'] !== '' && $rows) {
+            $first = (string) ($rows[0]['cells'][0] ?? '');
+            $own   = $notes['0:0'][2] ?? '';
+            $text  = __('This tab: ', 'beacon-analytics') . $n['tab']
+                   . ($own !== '' ? "\n\n" . $first . ': ' . $own : '');
+            $notes['0:0'] = [0, 0, $text];
+        }
+        $notes = array_values($notes);
     }
 
     // Column widths: a section can set its own (the definitions tab needs
@@ -751,7 +785,8 @@ function beacon_xlsx_sheet(array $section): string
     }
 
     $xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-         . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+         . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+         . ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
          // Header row stays put while scrolling (View > Freeze top row).
          // Opens at 130% (the default looked tiny on a projector); header
          // row frozen while scrolling.
@@ -787,7 +822,45 @@ function beacon_xlsx_sheet(array $section): string
     if ($section['headers'] && count($rows) > 1) {
         $xml .= '<autoFilter ref="A1:' . beacon_xlsx_col(count($section['headers']) - 1) . count($rows) . '"/>';
     }
+    if ($notes) {
+        $xml .= '<legacyDrawing r:id="rId1"/>'; // the notes' drawing (sheet rels)
+    }
     return $xml . '</worksheet>';
+}
+
+/**
+ * The two parts Excel needs for a sheet's hover notes: the notes text
+ * (commentsN.xml) and the legacy VML shapes that draw the yellow boxes.
+ *
+ * @param array $notes [[row0, col0, text], ...]
+ * @return array{0: string, 1: string}
+ */
+function beacon_xlsx_notes_parts(array $notes, int $sheet): array
+{
+    $c = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+       . '<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+       . '<authors><author>Beacon</author></authors><commentList>';
+    $v = '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"'
+       . ' xmlns:x="urn:schemas-microsoft-com:office:excel">'
+       . '<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="' . $sheet . '"/></o:shapelayout>'
+       . '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe">'
+       . '<v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>';
+    foreach ($notes as $i => [$r, $col, $text]) {
+        $c .= '<comment ref="' . beacon_xlsx_col($col) . ($r + 1) . '" authorId="0"><text><r><t xml:space="preserve">'
+            . beacon_xlsx_esc($text) . '</t></r></text></comment>';
+        // Box: about three columns wide, tall enough for the text.
+        $h = min(30, 2 + (int) ceil(mb_strlen($text) / 45));
+        $v .= '<v:shape id="_x0000_s' . ($sheet * 1024 + $i + 1) . '" type="#_x0000_t202"'
+            . ' style="position:absolute;margin-left:80pt;margin-top:2pt;width:260pt;height:' . (15 * $h) . 'pt;z-index:' . ($i + 1) . ';visibility:hidden"'
+            . ' fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/>'
+            . '<v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/>'
+            . '<v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox>'
+            . '<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/>'
+            . '<x:Anchor>' . ($col + 1) . ', 15, ' . $r . ', 2, ' . ($col + 3) . ', 15, ' . ($r + $h) . ', 2</x:Anchor>'
+            . '<x:AutoFill>False</x:AutoFill><x:Row>' . $r . '</x:Row><x:Column>' . $col . '</x:Column>'
+            . '</x:ClientData></v:shape>';
+    }
+    return [$c . '</commentList></comments>', $v . '</xml>'];
 }
 
 function beacon_report_write_xlsx(array $sections, string $path): bool
@@ -817,6 +890,7 @@ function beacon_report_write_xlsx(array $sections, string $path): bool
         . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         . '<Default Extension="xml" ContentType="application/xml"/>'
+        . '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>'
         . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
         . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
     $wb  = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -829,7 +903,20 @@ function beacon_report_write_xlsx(array $sections, string $path): bool
         $ct  .= '<Override PartName="/xl/worksheets/sheet' . $n . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
         $wb  .= '<sheet name="' . beacon_xlsx_esc($names[$i]) . '" sheetId="' . $n . '" r:id="rId' . $n . '"/>';
         $wbr .= '<Relationship Id="rId' . $n . '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' . $n . '.xml"/>';
-        $zip->addFromString('xl/worksheets/sheet' . $n . '.xml', beacon_xlsx_sheet($s));
+        $notes = [];
+        $zip->addFromString('xl/worksheets/sheet' . $n . '.xml', beacon_xlsx_sheet($s, $notes));
+        if ($notes) {
+            $ct .= '<Override PartName="/xl/comments' . $n . '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>';
+            $zip->addFromString('xl/worksheets/_rels/sheet' . $n . '.xml.rels',
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing' . $n . '.vml"/>'
+                . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments' . $n . '.xml"/>'
+                . '</Relationships>');
+            [$cxml, $vml] = beacon_xlsx_notes_parts($notes, $n);
+            $zip->addFromString('xl/comments' . $n . '.xml', $cxml);
+            $zip->addFromString('xl/drawings/vmlDrawing' . $n . '.vml', $vml);
+        }
     }
     $styleId = count($sections) + 1;
     $ct  .= '</Types>';
